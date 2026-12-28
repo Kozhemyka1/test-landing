@@ -50,6 +50,11 @@ const TELEGRAM = {
   const successText = success.querySelector('p');
   const successTitleDefault = successTitle.textContent;
   const successTextDefault = successText.textContent;
+  const telegramLink = success.querySelector('[data-telegram-link]');
+  const resetBtn = form.querySelector('[data-reset-form]');
+  const submitLabel = submitBtn.textContent;
+  const resetLabel = resetBtn.textContent;
+  let pendingTelegram = false;
 
   /* ---------- Маска телефона: +7 (999) 123-45-67 ---------- */
   function formatPhone(raw) {
@@ -99,8 +104,8 @@ const TELEGRAM = {
 
     if (!value) return setError(nameInput, nameError, 'Укажите фамилию и имя.');
     if (words.length < 2) return setError(nameInput, nameError, 'Введите фамилию и имя полностью.');
-    if (!/^[А-Яа-яЁёA-Za-z][А-Яа-яЁёA-Za-z-]*$/.test(words[0])) {
-      return setError(nameInput, nameError, 'Имя может содержать только буквы и дефис.');
+    if (!words.every((word) => /^[\p{L}]+(?:[-’'][\p{L}]+)*$/u.test(word))) {
+      return setError(nameInput, nameError, 'ФИО может содержать только буквы, дефис и апостроф.');
     }
     if (value.length > 80) return setError(nameInput, nameError, 'Слишком длинное значение.');
 
@@ -178,21 +183,20 @@ const TELEGRAM = {
       return 'sent';
     }
 
-    // Без токена — открываем чат с готовым текстом заявки
-    window.open(
-      TELEGRAM.fallbackChat + '?text=' + encodeURIComponent(text),
-      '_blank',
-      'noopener'
-    );
-    return 'opened';
+    // Без сервера пользователь сам открывает Telegram и отправляет сообщение.
+    return { mode: 'telegram', url: TELEGRAM.fallbackChat + '?text=' + encodeURIComponent(text) };
   }
 
   function showSuccess(mode) {
-    successTitle.textContent = mode === 'opened' ? 'Остался один шаг' : successTitleDefault;
-    successText.textContent =
-      mode === 'opened'
-        ? 'Telegram открылся в новой вкладке — отправьте сообщение, и я отвечу в течение дня.'
-        : successTextDefault;
+    pendingTelegram = mode?.mode === 'telegram';
+    successTitle.textContent = pendingTelegram ? 'Отправьте сообщение в Telegram' : successTitleDefault;
+    successText.textContent = pendingTelegram
+      ? 'Заявка подготовлена, но ещё не отправлена. Нажмите кнопку и отправьте сообщение в чате.'
+      : successTextDefault;
+    telegramLink.hidden = !pendingTelegram;
+    if (pendingTelegram) telegramLink.href = mode.url;
+    else telegramLink.removeAttribute('href');
+    resetBtn.textContent = pendingTelegram ? 'Изменить данные' : resetLabel;
 
     body.hidden = true;
     success.hidden = false;
@@ -229,13 +233,17 @@ const TELEGRAM = {
       console.error(error);
     } finally {
       submitBtn.disabled = false;
-      submitBtn.textContent = 'Записаться';
+      submitBtn.textContent = submitLabel;
     }
   });
 
   /* ---------- Новая заявка ---------- */
-  form.querySelector('[data-reset-form]').addEventListener('click', () => {
-    form.reset();
+  resetBtn.addEventListener('click', () => {
+    if (!pendingTelegram) form.reset();
+    pendingTelegram = false;
+    telegramLink.hidden = true;
+    telegramLink.removeAttribute('href');
+    resetBtn.textContent = resetLabel;
     nameInput.removeAttribute('aria-invalid');
     phoneInput.removeAttribute('aria-invalid');
     consent.removeAttribute('aria-invalid');
