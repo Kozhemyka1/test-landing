@@ -1,15 +1,3 @@
-/* ---------- Настройки отправки заявок ----------
-   1) endpoint — адрес вашего сервера или прокси, он сам перешлёт заявку
-      в Telegram. Токен в этом случае живёт на сервере и в коде его нет.
-   2) token + chatId — прямая отправка через Bot API (токен виден в коде).
-   3) Если ничего не задано — форма откроет чат с готовым текстом заявки. */
-const TELEGRAM = {
-  endpoint: '',
-  token: '',
-  chatId: '',
-  fallbackChat: 'https://t.me/irinatumbusova',
-};
-
 (() => {
   /* ---------- Фото: показываем, только если файл на месте ---------- */
   const portrait = document.querySelector('[data-portrait]');
@@ -48,8 +36,37 @@ const TELEGRAM = {
 
   const successTitle = success.querySelector('h3');
   const successText = success.querySelector('p');
-  const successTitleDefault = successTitle.textContent;
-  const successTextDefault = successText.textContent;
+
+
+  const telegramLink = success.querySelector('[data-telegram-link]');
+  const resetBtn = form.querySelector('[data-reset-form]');
+  const summary = form.querySelector('.form__errors');
+  const summaryList = summary.querySelector('ul');
+
+  function updateSummary() {
+    summaryList.replaceChildren();
+    for (const input of [nameInput, phoneInput, consent]) {
+      if (input.getAttribute('aria-invalid') !== 'true') continue;
+      const item = document.createElement('li');
+      const link = document.createElement('a');
+      link.href = '#' + input.id;
+      link.textContent = document.getElementById(input.id + '-error').textContent;
+      link.addEventListener('click', event => {
+        event.preventDefault();
+        focusTarget(input);
+      });
+      item.append(link);
+      summaryList.append(item);
+    }
+    summary.hidden = !summaryList.childElementCount;
+  }
+  function focusTarget(el) {
+    el.focus({preventScroll:true});
+    el.scrollIntoView({block:'center', behavior:'auto'});
+  }
+  submitBtn.disabled = false;
+
+
 
   /* ---------- Маска телефона: +7 (999) 123-45-67 ---------- */
   function formatPhone(raw) {
@@ -57,13 +74,14 @@ const TELEGRAM = {
 
     if (digits.startsWith('8')) digits = '7' + digits.slice(1);
     if (digits && !digits.startsWith('7')) digits = '7' + digits;
+    if (!digits) return '';
     digits = digits.slice(0, 11);
 
     const rest = digits.slice(1);
     let out = '+7';
 
     if (rest.length) out += ' (' + rest.slice(0, 3);
-    if (rest.length >= 3) out += ')';
+    if (rest.length > 3) out += ')';
     if (rest.length > 3) out += ' ' + rest.slice(3, 6);
     if (rest.length > 6) out += '-' + rest.slice(6, 8);
     if (rest.length > 8) out += '-' + rest.slice(8, 10);
@@ -71,25 +89,19 @@ const TELEGRAM = {
     return out;
   }
 
-  phoneInput.addEventListener('input', () => {
+  phoneInput.addEventListener('input', (event) => {
+    if (event.inputType === 'deleteContentBackward' && phoneInput.value === '+7') phoneInput.value = '';
     const atEnd = phoneInput.selectionStart === phoneInput.value.length;
     phoneInput.value = formatPhone(phoneInput.value);
     if (atEnd) phoneInput.setSelectionRange(phoneInput.value.length, phoneInput.value.length);
     if (phoneInput.getAttribute('aria-invalid') === 'true') validatePhone();
   });
 
-  phoneInput.addEventListener('focus', () => {
-    if (!phoneInput.value) phoneInput.value = '+7 (';
-  });
-
-  phoneInput.addEventListener('blur', () => {
-    if (phoneInput.value === '+7 (' || phoneInput.value === '+7') phoneInput.value = '';
-  });
-
   /* ---------- Валидация ---------- */
   function setError(input, errorEl, message) {
     errorEl.textContent = message;
     input.setAttribute('aria-invalid', message ? 'true' : 'false');
+    if (!summary.hidden) updateSummary();
     return !message;
   }
 
@@ -99,8 +111,8 @@ const TELEGRAM = {
 
     if (!value) return setError(nameInput, nameError, 'Укажите фамилию и имя.');
     if (words.length < 2) return setError(nameInput, nameError, 'Введите фамилию и имя полностью.');
-    if (!/^[А-Яа-яЁёA-Za-z][А-Яа-яЁёA-Za-z-]*$/.test(words[0])) {
-      return setError(nameInput, nameError, 'Имя может содержать только буквы и дефис.');
+    if (!words.every((word) => /^[\p{L}]+(?:[-’'][\p{L}]+)*$/u.test(word))) {
+      return setError(nameInput, nameError, 'Используйте буквы, дефис или апостроф.');
     }
     if (value.length > 80) return setError(nameInput, nameError, 'Слишком длинное значение.');
 
@@ -121,11 +133,12 @@ const TELEGRAM = {
     consentError.textContent = message;
     consent.setAttribute('aria-invalid', message ? 'true' : 'false');
     consentLabel.classList.toggle('is-invalid', Boolean(message));
+    if (!summary.hidden) updateSummary();
     return !message;
   }
 
   consent.addEventListener('change', () => {
-    if (consent.checked) validateConsent();
+    validateConsent();
   });
 
   nameInput.addEventListener('blur', validateName);
@@ -135,136 +148,83 @@ const TELEGRAM = {
     if (nameInput.getAttribute('aria-invalid') === 'true') validateName();
   });
 
-  /* ---------- Отправка заявки ---------- */
-  function buildMessage(lead) {
-    return [
-      'Новая заявка с сайта',
-      '',
-      'ФИО: ' + lead.name,
-      'Телефон: ' + lead.phone,
-      'Время: ' + new Date().toLocaleString('ru-RU'),
-    ].join('\n');
+  const program = document.getElementById('program');
+  const radios = Array.from(document.querySelectorAll('.tracks input'));
+  const panels = Array.from(document.querySelectorAll('.detail'));
+  const enrol = document.querySelector('[data-enrol]');
+  const names = ['5–8 классы, школьная программа', '9 класс, ОГЭ', '10–11 классы, ЕГЭ'];
+
+  function updateTrack(index) {
+    radios[index].checked = true;
+    panels.forEach((panel, i) => panel.hidden = i !== index);
+    enrol.textContent = 'Записаться за ' + ['750 ₽', '1 000 ₽', '1 250 ₽'][index];
   }
-
-  async function sendLead(lead) {
-    const text = buildMessage(lead);
-
-    if (TELEGRAM.endpoint) {
-      const response = await fetch(TELEGRAM.endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...lead, text }),
-      });
-
-      if (!response.ok) throw new Error('Endpoint: ' + response.status);
-      return 'sent';
-    }
-
-    if (TELEGRAM.token && TELEGRAM.chatId) {
-      const response = await fetch(
-        'https://api.telegram.org/bot' + TELEGRAM.token + '/sendMessage',
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            chat_id: TELEGRAM.chatId,
-            text,
-            disable_web_page_preview: true,
-          }),
-        }
-      );
-
-      if (!response.ok) throw new Error('Telegram: ' + response.status);
-      return 'sent';
-    }
-
-    // Без токена — открываем чат с готовым текстом заявки
-    window.open(
-      TELEGRAM.fallbackChat + '?text=' + encodeURIComponent(text),
-      '_blank',
-      'noopener'
-    );
-    return 'opened';
+  function updateDraft() {
+    const lines = ['Здравствуйте, Ирина! Хочу записаться на первый урок.'];
+    if (program.value) lines.push('Программа: ' + names[program.value]);
+    lines.push('Имя: ' + nameInput.value.trim(), 'Телефон: ' + phoneInput.value);
+    telegramLink.href = 'https://t.me/irinatumbusova?text=' + encodeURIComponent(lines.join('\n'));
+    success.querySelector('p').textContent =
+      (program.value ? names[program.value] + '. ' : '') +
+      'Заявка ещё не отправлена. Откройте Telegram и отправьте сообщение в чате.';
   }
-
-  function showSuccess(mode) {
-    successTitle.textContent = mode === 'opened' ? 'Остался один шаг' : successTitleDefault;
-    successText.textContent =
-      mode === 'opened'
-        ? 'Telegram открылся в новой вкладке — отправьте сообщение, и я отвечу в течение дня.'
-        : successTextDefault;
-
-    body.hidden = true;
-    success.hidden = false;
-    successTitle.focus();
+  function setProgram(index) {
+    program.value = String(index);
+    updateTrack(index);
+    if (!success.hidden) updateDraft();
   }
+  radios.forEach((radio, i) => {
+    radio.addEventListener('change', () => setProgram(i));
+    radio.addEventListener('click', () => setProgram(i));
+  });
+  program.addEventListener('change', () => {
+    if (program.value) updateTrack(Number(program.value));
+  });
+  updateTrack(program.value ? Number(program.value) : Math.max(0, radios.findIndex(r=>r.checked)));
 
-  form.addEventListener('submit', async (event) => {
+  form.addEventListener('submit', event => {
     event.preventDefault();
-    formError.textContent = '';
-
-    const nameOk = validateName();
-    const phoneOk = validatePhone();
-    const consentOk = validateConsent();
-
-    if (!nameOk || !phoneOk || !consentOk) {
-      if (!nameOk) nameInput.focus();
-      else if (!phoneOk) phoneInput.focus();
-      else consent.focus();
+    const valid = [validateName(), validatePhone(), validateConsent()].every(Boolean);
+    updateSummary();
+    if (!valid) {
+      focusTarget(summary);
       return;
     }
-
-    submitBtn.disabled = true;
-    submitBtn.textContent = 'Отправляем…';
-
-    try {
-      const mode = await sendLead({
-        name: nameInput.value.trim(),
-        phone: phoneInput.value.trim(),
-      });
-      showSuccess(mode);
-    } catch (error) {
-      formError.textContent =
-        'Не удалось отправить заявку. Попробуйте ещё раз или напишите в Telegram: @irinatumbusova.';
-      console.error(error);
-    } finally {
-      submitBtn.disabled = false;
-      submitBtn.textContent = 'Записаться';
-    }
+    updateDraft();
+    telegramLink.hidden = false;
+    body.hidden = true;
+    success.hidden = false;
+    focusTarget(successTitle);
   });
-
-  /* ---------- Новая заявка ---------- */
-  form.querySelector('[data-reset-form]').addEventListener('click', () => {
-    form.reset();
-    nameInput.removeAttribute('aria-invalid');
-    phoneInput.removeAttribute('aria-invalid');
-    consent.removeAttribute('aria-invalid');
-    consentLabel.classList.remove('is-invalid');
-    nameError.textContent = '';
-    phoneError.textContent = '';
-    consentError.textContent = '';
-    formError.textContent = '';
-    successTitle.textContent = successTitleDefault;
-    successText.textContent = successTextDefault;
+  resetBtn.addEventListener('click', () => {
+    telegramLink.hidden = true;
+    telegramLink.removeAttribute('href');
     success.hidden = true;
     body.hidden = false;
-    nameInput.focus();
+    focusTarget(program);
   });
-
-  /* ---------- CTA: фокус на форме ---------- */
-  document.querySelectorAll('[data-focus-form]').forEach((link) => {
-    link.addEventListener('click', (event) => {
+  document.querySelectorAll('[data-focus-form]').forEach(link => {
+    link.addEventListener('click', event => {
       event.preventDefault();
-      const target = document.getElementById('signup');
-      const rect = target.getBoundingClientRect();
-      const visible = rect.top >= 0 && rect.bottom <= window.innerHeight;
-
-      if (!visible) {
-        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        setTimeout(() => nameInput.focus({ preventScroll: true }), 350);
-      } else {
-        nameInput.focus({ preventScroll: true });
-      }
+      if (link === enrol) setProgram(radios.findIndex(r => r.checked));
+      focusTarget(body.hidden ? successTitle : (program.value ? nameInput : program));
     });
+  });
+  const lesson = document.querySelector('.math');
+  const next = document.getElementById('next');
+  const steps = [
+    ['½ + ⅓ = ?', 'Половинки и трети разного размера.', 'Разделить на шестые'],
+    ['3/6 + 2/6 = ?', 'В половине три шестых, а в трети две шестых. Теперь части одинаковые.', 'Сложить части'],
+    ['3/6 + 2/6 = 5/6', 'Получилось пять кусочков из шести. До целой плитки не хватает одной шестой.', 'Попробовать ещё раз']
+  ];
+  let step = 0;
+  next.addEventListener('click', () => {
+    step = (step + 1) % steps.length;
+    lesson.dataset.step = step;
+    const [sum, hint, label] = steps[step];
+    document.getElementById('sum').textContent = sum;
+    document.getElementById('hint').textContent = hint;
+    next.textContent = label;
+    lesson.querySelector('.total').hidden = step !== 2;
   });
 })();
